@@ -122,13 +122,111 @@ copy running-config startup-config
 
 ![R3 routing table](images/r3_route.png)
 
-### Connectivity Tests
 
-From the PCs:
 
-| From | Command | Path |
-|---|---|---|
-| PC0 | `ping 192.168.20.10` | HQ to Branch 1 |
-| PC0 | `ping 192.168.30.10` | HQ to Branch 2 |
-| PC2 | `ping 192.168.30.10` | Branch 1 to Branch 2, via HQ |
+## Migration to Single-Area OSPF
 
+The static routes were replaced with OSPF (process 1, area 0) on the same topology.
+
+### Remove Static Routes
+
+```
+! R1
+no ip route 192.168.20.0 255.255.255.0 10.0.0.2
+no ip route 192.168.30.0 255.255.255.0 10.0.0.6
+
+! R2
+no ip route 192.168.10.0 255.255.255.0 10.0.0.1
+no ip route 192.168.30.0 255.255.255.0 10.0.0.1
+
+! R3
+no ip route 192.168.10.0 255.255.255.0 10.0.0.5
+no ip route 192.168.20.0 255.255.255.0 10.0.0.5
+```
+
+![R1 after removing static routes](images/r1_no_route.png)
+
+### OSPF Configuration
+
+#### R1
+
+```
+interface loopback 0
+ ip address 1.1.1.1 255.255.255.255
+router ospf 1
+ router-id 1.1.1.1
+ network 192.168.10.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+ passive-interface g0/0
+```
+
+![R1 OSPF configuration](images/r1_ospf.png)
+
+#### R2
+
+```
+interface loopback 0
+ ip address 2.2.2.2 255.255.255.255
+router ospf 1
+ router-id 2.2.2.2
+ network 192.168.20.0 0.0.0.255 area 0
+ network 10.0.0.0 0.0.0.3 area 0
+ passive-interface g0/0
+```
+
+![R2 OSPF configuration](images/r2_ospf.png)
+
+#### R3
+
+```
+interface loopback 0
+ ip address 3.3.3.3 255.255.255.255
+router ospf 1
+ router-id 3.3.3.3
+ network 192.168.30.0 0.0.0.255 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+ passive-interface g0/0
+```
+
+![R3 OSPF configuration](images/r3_ospf.png)
+
+### OSPF Verification
+
+```
+show ip ospf neighbor
+show ip route ospf
+show ip ospf interface brief
+```
+
+![R1 OSPF verification](images/r1_verify.png)
+
+![R2 OSPF verification](images/r2_verify.png)
+
+![R3 OSPF verification](images/r3_verify.png)
+
+### Results
+
+- R1 has a FULL adjacency with both R2 and R3.
+- Each router learned the remote LANs through OSPF.
+- Branch-to-branch routes go through HQ with a metric of 3.
+- R2 and R3 now learn each other's WAN subnet, which the static setup lacked.
+
+
+### End-to-End Connectivity Tests
+
+Pings from PC0 (192.168.10.10):
+
+| Destination | Device | Received | TTL |
+|---|---|---|---|
+| 192.168.10.11 | PC1 | 4/4 | 128 |
+| 192.168.20.10 | PC2 | 3/4 | 126 |
+| 192.168.20.11 | PC3 | 3/4 | 126 |
+| 192.168.30.10 | PC4 | 3/4 | 126 |
+| 192.168.30.11 | PC5 | 3/4 | 126 |
+
+All five hosts are reachable. The single timeout on each remote ping is the first packet, most likely due to ARP resolution. TTL 126 shows the traffic crossed two routers, while PC1 (TTL 128) is on the same LAN.
+
+![PC0 ping tests, part 1](images/pc_test1.png)
+
+![PC0 ping tests, part 2](images/pc_test2.png)
